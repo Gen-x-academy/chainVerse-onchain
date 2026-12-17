@@ -18,6 +18,7 @@ members = [
     "contracts/chainverse-types",
     "contracts/course_registry",
     "contracts/shared",
+    "contracts/career-safety",
     "contracts/common",
     "contracts/staking",
     "contracts/token",
