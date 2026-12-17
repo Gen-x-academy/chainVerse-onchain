@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Gen-x-academy/chainVerse-onchain/docs/capstone/capstone-indexer-projection.schema.json",
+  "title": "Capstone indexer projection schema",
+  "type": "object",
+  "required": ["schema_version", "event_version", "projections"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "event_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "deprecated": {
+      "type": "boolean"
+    },
+    "deprecated_after_event_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "projections": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["fields", "primary_key"],
+        "additionalProperties": false,
+        "properties": {
+          "primary_key": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" }
+          },
+          "fields": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "enum": ["bytes32", "address", "u32", "u64", "i128", "symbol", "bool"]
+            }
+          }
+        }
+      }
+    }
+  }
+}
