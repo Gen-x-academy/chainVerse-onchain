@@ -68,6 +68,7 @@ members = [
     "mentorship-agreement-export",
     "mentorship-rematch",
     "mentor-types",
+    "career-interview-kits",
     "mentor-registry",
     "mentor-discovery",
     "mentor-matching",
