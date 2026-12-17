@@ -1,5 +1,6 @@
 #![no_std]
 
+pub mod rent_estimator;
 pub mod vesting;
 
 pub use shared::error::ContractError;
