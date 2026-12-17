@@ -51,6 +51,7 @@ members = [
     "contracts/career-financial-reconciliation",
     "contracts/career-payment-solvency",
     "contracts/career-payment-rounding",
+    "contracts/career-safety-center",
 ]
 
 [workspace.dependencies]
