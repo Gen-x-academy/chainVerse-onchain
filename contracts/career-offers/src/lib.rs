@@ -19,7 +19,6 @@ const CONTRACT_VERSION: u32 = 1;
 const RECORD_MIN_TTL: u32 = 3_110_400;
 const RECORD_MAX_TTL: u32 = 6_220_800;
 const MAX_HISTORY: u32 = 32;
-const MAX_ROLES: u32 = 64;
 
 const OP_ISSUE: u32 = 1;
 const OP_SIGNING: u32 = 2;
@@ -582,6 +581,76 @@ impl CareerOffersContract {
         Ok(rec)
     }
 
+    /// CAREER-091: record an authorized export of candidate offer records.
+    /// The off-chain export package contains terms/versions/approvals/actions/
+    /// signatures/placement summary; internal notes are excluded by policy.
+    /// On-chain we store only the manifest hash and scope for auditability.
+    pub fn record_export(
+        env: Env,
+        tenant_id: BytesN<32>,
+        request_id: BytesN<32>,
+        export_id: BytesN<32>,
+        actor: Address,
+        candidate: Address,
+        scope_offer_ids: Vec<BytesN<32>>,
+        manifest_hash: BytesN<32>,
+        include_placement_summary: bool,
+    ) -> Result<ExportReceipt, ContractError> {
+        require_init(&env)?;
+        require_tenant(&tenant_id)?;
+        require_request(&request_id)?;
+        // candidate may export own records, or authorized exporter role
+        let is_self = actor == candidate;
+        if !is_self {
+            require_role(&env, &tenant_id, &actor, Role::Exporter)?;
+        }
+        actor.require_auth();
+        if scope_offer_ids.is_empty() {
+            return Err(ContractError::InvalidInput);
+        }
+
+        if let Some(existing) = get_request::<ExportReceipt>(&env, &tenant_id, &request_id, OP_EXPORT) {
+            if existing.export_id == export_id {
+                return Ok(existing);
+            }
+            return Err(ContractError::RequestConflict);
+        }
+
+        let ekey = DataKey::ExportReceipt(tenant_id.clone(), export_id.clone());
+        if env.storage().persistent().has(&ekey) {
+            return Err(ContractError::AlreadyExists);
+        }
+
+        // tenant boundary check: every scoped offer must belong to tenant
+        let mut i = 0u32;
+        while i < scope_offer_ids.len() {
+            let oid = scope_offer_ids.get(i).unwrap();
+            let _ = load_offer(&env, &tenant_id, &oid)?; // enforces tenant+existence
+            i += 1;
+        }
+
+        let now = env.ledger().timestamp();
+        let rec = ExportReceipt {
+            export_id: export_id.clone(),
+            tenant_id: tenant_id.clone(),
+            candidate: candidate.clone(),
+            requested_by: actor.clone(),
+            scope_offer_ids,
+            manifest_hash,
+            include_placement_summary,
+            created_at: now,
+            version: 1,
+        };
+        env.storage().persistent().set(&ekey, &rec);
+        bump_persistent(&env, &ekey);
+        set_request(&env, &tenant_id, &request_id, OP_EXPORT, &rec);
+        env.events().publish(
+            (symbol_short!("careers"), symbol_short!("export")),
+            (tenant_id, export_id, candidate, actor, rec.version),
+        );
+        Ok(rec)
+    }
+
     // ---- Read helpers (for export assembly / verification) ----
 
     pub fn get_offer(env: Env, tenant_id: BytesN<32>, offer_id: BytesN<32>) -> Result<OfferRecord, ContractError> {
@@ -624,6 +693,17 @@ impl CareerOffersContract {
         let by_offer = DataKey::PlacementByOffer(tenant_id.clone(), offer_id);
         let placement_id: BytesN<32> = env.storage().persistent().get(&by_offer).ok_or(ContractError::NotFound)?;
         let key = DataKey::Placement(tenant_id, placement_id);
+        env.storage().persistent().get(&key).ok_or(ContractError::NotFound)
+    }
+
+    pub fn get_export_receipt(
+        env: Env,
+        tenant_id: BytesN<32>,
+        export_id: BytesN<32>,
+    ) -> Result<ExportReceipt, ContractError> {
+        require_init(&env)?;
+        require_tenant(&tenant_id)?;
+        let key = DataKey::ExportReceipt(tenant_id, export_id);
         env.storage().persistent().get(&key).ok_or(ContractError::NotFound)
     }
 
