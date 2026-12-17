@@ -17,6 +17,7 @@ members = [
     "contracts/career-offer-terms-approval",
     "contracts/career-offer-acceptance-intent",
     "contracts/career-offer-decline-counter",
+    "contracts/career-offer-conditions",
     "contracts/capstone-escrow-confirmations",
     "contracts/chainverse-types",
     "contracts/course_registry",
