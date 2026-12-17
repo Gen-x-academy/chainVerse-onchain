@@ -1,6 +1,6 @@
-#![no_std]
+﻿#![no_std]
 
-pub mod rent_estimator;
+pub mod error_taxonomy;
 pub mod vesting;
 
 pub use shared::error::ContractError;
