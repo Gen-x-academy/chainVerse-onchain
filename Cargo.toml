@@ -49,6 +49,7 @@ members = [
     "contracts/capstone-project-workspace",
     "contracts/capstone-interface-negotiation",
     "contracts/career-financial-reconciliation",
+    "contracts/career-payment-solvency",
 ]
 
 [workspace.dependencies]
