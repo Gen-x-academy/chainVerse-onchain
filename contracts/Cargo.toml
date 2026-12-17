@@ -15,6 +15,7 @@ members = [
     "payout-automation",
     "payment",
     "reward",
+    "capstone-provenance-anchors",
     "course_registry",
     "chv_token",
     "shared",
