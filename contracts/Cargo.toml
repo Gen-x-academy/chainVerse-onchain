@@ -38,6 +38,7 @@ members = [
     "mentorship-applications",
     "mentorship-matching",
     "scholarship-admin",
+    "career-engagement-scheduling",
     "scholarship-audit",
     "scholarship-applications",
     "scholarship-core",
