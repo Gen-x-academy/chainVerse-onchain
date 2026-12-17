@@ -18,6 +18,7 @@ members = [
     "capstone-verification-proofs",
     "payment",
     "reward",
+    "capstone-provenance-anchors",
     "course_registry",
     "chv_token",
     "shared",
