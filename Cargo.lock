@@ -342,6 +342,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-offer-drafts"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "cc"
 version = "1.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

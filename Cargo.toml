@@ -50,6 +50,7 @@ members = [
     "contracts/career-interview-rescheduling",
     "contracts/career-interview-attendance",
     "contracts/career-interview-fairness",
+    "contracts/career-offer-drafts",
 ]
 
 [workspace.dependencies]
