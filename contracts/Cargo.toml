@@ -28,6 +28,7 @@ members = [
     "career-portfolio",
     "token",
     "mentorship-lifecycle",
+    "career-showcase-review",
     "mentorship-programs",
     "mentorship-sponsorship",
     "mentorship-identity",
