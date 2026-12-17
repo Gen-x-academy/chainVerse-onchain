@@ -314,6 +314,109 @@ impl CareerOffersContract {
         Ok(rec)
     }
 
+    /// CAREER-090: record e-signature envelope/status callback (idempotent by request).
+    /// Stores only hashes/ids/status/expiry; no document content or signature bytes.
+    pub fn record_signature_status(
+        env: Env,
+        tenant_id: BytesN<32>,
+        request_id: BytesN<32>,
+        offer_id: BytesN<32>,
+        actor: Address,
+        update: SigningUpdate,
+    ) -> Result<SigningRecord, ContractError> {
+        require_init(&env)?;
+        require_tenant(&tenant_id)?;
+        require_request(&request_id)?;
+        require_role(&env, &tenant_id, &actor, Role::SignerOps)?;
+        actor.require_auth();
+        if update.expires_at == 0 {
+            return Err(ContractError::InvalidInput);
+        }
+
+        if let Some(existing) = get_request::<SigningRecord>(&env, &tenant_id, &request_id, OP_SIGNING) {
+            if existing.offer_id == offer_id && existing.status as u32 == update.status as u32 {
+                return Ok(existing);
+            }
+            return Err(ContractError::RequestConflict);
+        }
+
+        let mut offer = load_offer(&env, &tenant_id, &offer_id)?;
+        let now = env.ledger().timestamp();
+        if is_terminal_offer(offer.state) {
+            return Err(ContractError::InvalidState);
+        }
+        if now > offer.expires_at && update.status != SigningStatus::Expired {
+            // mark offer expired on stale interaction
+            offer.state = OfferState::Expired;
+            offer.updated_at = now;
+            offer.version = offer.version.checked_add(1).ok_or(ContractError::InvalidInput)?;
+            store_offer(&env, &offer);
+            push_history(&env, &tenant_id, &offer_id, OfferAction {
+                actor: actor.clone(), action: OP_SIGNING, from_state: OfferState::Issued,
+                to_state: OfferState::Expired, reason_code: 100, reason_hash: None, at: now, version: offer.version,
+            })?;
+            return Err(ContractError::Expired);
+        }
+
+        let skey = DataKey::Signing(tenant_id.clone(), offer_id.clone());
+        let (version, prev_status) = if let Some(prev) = env.storage().persistent().get::<_, SigningRecord>(&skey) {
+            if prev.tenant_id != tenant_id || prev.offer_id != offer_id {
+                return Err(ContractError::TenantMismatch);
+            }
+            // monotonic-ish: don't allow going back from terminal signing states except same-status replay handled above
+            if is_terminal_signing(prev.status) && prev.status != update.status {
+                return Err(ContractError::InvalidState);
+            }
+            (prev.version.checked_add(1).ok_or(ContractError::InvalidInput)?, Some(prev.status))
+        } else {
+            (1u32, None)
+        };
+
+        let rec = SigningRecord {
+            offer_id: offer_id.clone(),
+            tenant_id: tenant_id.clone(),
+            provider: update.provider.clone(),
+            envelope_hash: update.envelope_hash.clone(),
+            document_hash: update.document_hash.clone(),
+            signer: update.signer.clone(),
+            status: update.status,
+            expires_at: update.expires_at,
+            final_artifact_hash: update.final_artifact_hash.clone(),
+            updated_at: now,
+            version,
+        };
+        env.storage().persistent().set(&skey, &rec);
+        bump_persistent(&env, &skey);
+
+        // reflect into offer state
+        let from = offer.state;
+        offer.state = match update.status {
+            SigningStatus::EnvelopeCreated | SigningStatus::Delivered => OfferState::SigningPending,
+            SigningStatus::Signed => OfferState::Signed,
+            SigningStatus::Declined | SigningStatus::Voided => OfferState::Withdrawn,
+            SigningStatus::Expired => OfferState::Expired,
+        };
+        offer.updated_at = now;
+        offer.version = offer.version.checked_add(1).ok_or(ContractError::InvalidInput)?;
+        store_offer(&env, &offer);
+        push_history(&env, &tenant_id, &offer_id, OfferAction {
+            actor: actor.clone(),
+            action: OP_SIGNING,
+            from_state: from,
+            to_state: offer.state,
+            reason_code: update.status as u32,
+            reason_hash: None,
+            at: now,
+            version: offer.version,
+        })?;
+
+        set_request(&env, &tenant_id, &request_id, OP_SIGNING, &rec);
+        env.events().publish(
+            (symbol_short!("careers"), symbol_short!("sign")),
+            (tenant_id, offer_id, rec.signer.clone(), update.status as u32, rec.version, prev_status.map(|s| s as u32).unwrap_or(0u32)),
+        );
+        Ok(rec)
+    }
     /// CAREER-089: employer-initiated withdrawal/rescission with immutable history.
     /// `rescinding=true` means rescind (post-acceptance/signed context); otherwise withdraw.
     pub fn withdraw_or_rescind(
@@ -497,6 +600,13 @@ impl CareerOffersContract {
         env.storage().persistent().get(&key).ok_or(ContractError::NotFound)
     }
 
+    pub fn get_signing(env: Env, tenant_id: BytesN<32>, offer_id: BytesN<32>) -> Result<SigningRecord, ContractError> {
+        require_init(&env)?;
+        require_tenant(&tenant_id)?;
+        let key = DataKey::Signing(tenant_id, offer_id);
+        env.storage().persistent().get(&key).ok_or(ContractError::NotFound)
+    }
+
     pub fn get_placement(env: Env, tenant_id: BytesN<32>, placement_id: BytesN<32>) -> Result<PlacementRecord, ContractError> {
         require_init(&env)?;
         require_tenant(&tenant_id)?;
@@ -632,6 +742,10 @@ fn push_history(
 
 fn is_terminal_offer(state: OfferState) -> bool {
     matches!(state, OfferState::Withdrawn | OfferState::Rescinded | OfferState::Accepted | OfferState::Expired)
+}
+
+fn is_terminal_signing(status: SigningStatus) -> bool {
+    matches!(status, SigningStatus::Signed | SigningStatus::Declined | SigningStatus::Expired | SigningStatus::Voided)
 }
 
 fn get_request<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val> + Clone>(
