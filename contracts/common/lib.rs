@@ -1,5 +1,7 @@
-#![no_std]
+﻿#![no_std]
 
+pub mod error_taxonomy;
+pub mod intent_domain;
 pub mod vesting;
 
 pub use shared::error::ContractError;
