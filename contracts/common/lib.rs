@@ -1,6 +1,6 @@
-#![no_std]
+﻿#![no_std]
 
-pub mod event_sequence;
+pub mod error_taxonomy;
 pub mod vesting;
 
 pub use shared::error::ContractError;
