@@ -314,6 +314,79 @@ impl CareerOffersContract {
         Ok(rec)
     }
 
+    /// CAREER-089: employer-initiated withdrawal/rescission with immutable history.
+    /// `rescinding=true` means rescind (post-acceptance/signed context); otherwise withdraw.
+    pub fn withdraw_or_rescind(
+        env: Env,
+        tenant_id: BytesN<32>,
+        request_id: BytesN<32>,
+        offer_id: BytesN<32>,
+        actor: Address,
+        rescinding: bool,
+        reason_code: u32,
+        reason_hash: BytesN<32>,
+        notice_hash: BytesN<32>,
+    ) -> Result<OfferRecord, ContractError> {
+        require_init(&env)?;
+        require_tenant(&tenant_id)?;
+        require_request(&request_id)?;
+        require_role(&env, &tenant_id, &actor, Role::Issuer)?;
+        actor.require_auth();
+        if reason_code == 0 {
+            return Err(ContractError::InvalidInput);
+        }
+
+        if let Some(existing) = get_request::<OfferRecord>(&env, &tenant_id, &request_id, if rescinding { OP_RESCIND } else { OP_WITHDRAW }) {
+            if existing.offer_id == offer_id {
+                return Ok(existing);
+            }
+            return Err(ContractError::RequestConflict);
+        }
+
+        let mut offer = load_offer(&env, &tenant_id, &offer_id)?;
+        let now = env.ledger().timestamp();
+        let from = offer.state;
+        if is_terminal_offer(offer.state) {
+            return Err(ContractError::InvalidState);
+        }
+        // Policy: rescind only allowed from Signed/Accepted; withdraw from Issued/SigningPending/Signed (pre-placement).
+        if rescinding {
+            match offer.state {
+                OfferState::Signed | OfferState::Accepted => {}
+                _ => return Err(ContractError::InvalidState),
+            }
+            offer.state = OfferState::Rescinded;
+        } else {
+            match offer.state {
+                OfferState::Issued | OfferState::SigningPending | OfferState::Signed => {}
+                _ => return Err(ContractError::InvalidState),
+            }
+            offer.state = OfferState::Withdrawn;
+        }
+        offer.updated_at = now;
+        offer.version = offer.version.checked_add(1).ok_or(ContractError::InvalidInput)?;
+        store_offer(&env, &offer);
+
+        // notice_hash recorded in event/history anchor; no private notice content on-chain
+        let op = if rescinding { OP_RESCIND } else { OP_WITHDRAW };
+        push_history(&env, &tenant_id, &offer_id, OfferAction {
+            actor: actor.clone(),
+            action: op,
+            from_state: from,
+            to_state: offer.state,
+            reason_code,
+            reason_hash: Some(reason_hash.clone()),
+            at: now,
+            version: offer.version,
+        })?;
+        set_request(&env, &tenant_id, &request_id, op, &offer);
+        env.events().publish(
+            (symbol_short!("careers"), if rescinding { symbol_short!("rescind") } else { symbol_short!("withdraw") }),
+            (tenant_id, offer_id, actor, reason_code, reason_hash, notice_hash, offer.version),
+        );
+        Ok(offer)
+    }
+
     /// CAREER-088: activate a placement record from an accepted/signed offer.
     pub fn activate_placement(
         env: Env,
