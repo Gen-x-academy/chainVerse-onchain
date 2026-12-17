@@ -15,6 +15,7 @@ members = [
     "escrow",
     "escrow-vault",
     "payout-automation",
+    "capstone-verification-proofs",
     "payment",
     "reward",
     "course_registry",
