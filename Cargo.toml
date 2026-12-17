@@ -50,6 +50,7 @@ members = [
     "contracts/career-stipend-schedules",
     "contracts/career-stipend-funding-intents",
     "contracts/career-stipend-funding-confirmations",
+    "contracts/career-stipend-releases",
 ]
 
 [workspace.dependencies]
