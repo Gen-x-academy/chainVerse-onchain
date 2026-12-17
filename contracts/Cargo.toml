@@ -25,6 +25,7 @@ members = [
     "shared",
     "common",
     "staking",
+    "career-portfolio",
     "token",
     "mentorship-lifecycle",
     "mentorship-programs",
