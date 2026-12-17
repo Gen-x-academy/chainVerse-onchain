@@ -48,6 +48,7 @@ members = [
     "contracts/capstone-deadline-extensions",
     "contracts/capstone-project-workspace",
     "contracts/career-interview-rescheduling",
+    "contracts/career-interview-attendance",
 ]
 
 [workspace.dependencies]

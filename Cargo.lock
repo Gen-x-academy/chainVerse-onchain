@@ -321,6 +321,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-interview-attendance"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "career-interview-rescheduling"
 version = "0.1.0"
 dependencies = [
