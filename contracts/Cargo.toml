@@ -16,6 +16,7 @@ members = [
     "payment",
     "reward",
     "course_registry",
+    "career-credential-lifecycle",
     "chv_token",
     "shared",
     "common",
