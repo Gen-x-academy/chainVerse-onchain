@@ -49,6 +49,7 @@ members = [
     "contracts/capstone-project-workspace",
     "contracts/career-stipend-schedules",
     "contracts/career-stipend-funding-intents",
+    "contracts/career-stipend-funding-confirmations",
 ]
 
 [workspace.dependencies]
