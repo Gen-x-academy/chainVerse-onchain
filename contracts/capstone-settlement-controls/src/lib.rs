@@ -1,4 +1,5 @@
 #![no_std]
+#![allow(clippy::too_many_arguments)]
 //! Settlement controls: milestone tranches, co-funding, refund routing and clawback claims.
 
 use soroban_sdk::{
