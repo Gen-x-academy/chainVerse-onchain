@@ -467,6 +467,107 @@ impl CareerSafetyContract {
     ) -> Result<CareerRecord, ContractError> {
         load_record(&env, KIND_CASE, &tenant_id, &project_id, &case_id)
     }
+
+    // CAREER-104 — apply protective marketplace measures.
+    //
+    // `reference` commits to the affected subject (account/employer/listing).
+    // `commitment` commits to the off-chain rationale/evidence bundle.
+    // `aux` links a case/report commitment.
+    // `reason_code` = scope: 1 discovery, 2 outreach, 3 applications,
+    // 4 interviews, 5 offers, 6 payouts, 7 account_access.
+    // `duration_seconds` is required (expiry / review deadline).
+    pub fn apply_measure(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        measure_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_OPERATOR)?;
+        require_nonzero(&env, &tenant_id)?;
+        require_nonzero(&env, &project_id)?;
+        require_nonzero(&env, &measure_id)?;
+        require_nonzero(&env, &input.reference)?;
+        require_nonzero(&env, &input.commitment)?;
+        if !(1..=7).contains(&input.reason_code) {
+            return Err(ContractError::InvalidInput);
+        }
+        if input.duration_seconds == 0 {
+            return Err(ContractError::InvalidInput);
+        }
+        let key = record_key(KIND_MEASURE, &tenant_id, &project_id, &measure_id);
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &measure_id, &input)? {
+            if env.storage().persistent().has(&key) {
+                return Ok(version);
+            }
+        }
+        if env.storage().persistent().has(&key) {
+            return Err(ContractError::AlreadyExists);
+        }
+        let now = env.ledger().timestamp();
+        let expires_at = expiry_from(&env, input.duration_seconds)?;
+        let record = CareerRecord {
+            kind: KIND_MEASURE,
+            state: MEASURE_ACTIVE,
+            subject: caller.clone(),
+            reference: input.reference.clone(),
+            commitment: input.commitment.clone(),
+            aux: input.aux.clone(),
+            score_bps: 0,
+            threshold_bps: 0,
+            reason_code: input.reason_code,
+            created_at: now,
+            expires_at,
+            version: 1,
+            access_count: 0,
+        };
+        env.storage().persistent().set(&key, &record);
+        extend(&env, &key);
+        finish_request(&env, &tenant_id, &project_id, &measure_id, &input, 1);
+        emit(&env, MEASURE_TOPIC, &tenant_id, &project_id, &measure_id, MEASURE_ACTIVE, 1);
+        Ok(1)
+    }
+
+    pub fn lift_measure(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        measure_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_OPERATOR)?;
+        let mut record = load_record(&env, KIND_MEASURE, &tenant_id, &project_id, &measure_id)?;
+        if record.state != MEASURE_ACTIVE {
+            return Err(ContractError::InvalidState);
+        }
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &measure_id, &input)? {
+            if record.version == version && record.state == MEASURE_LIFTED {
+                return Ok(version);
+            }
+        }
+        let version = next_version(record.version, input.expected_version)?;
+        let now = env.ledger().timestamp();
+        record.state = if is_expired(&record, now) { MEASURE_EXPIRED } else { MEASURE_LIFTED };
+        record.version = version;
+        if input.commitment != BytesN::from_array(&env, &[0u8; 32]) {
+            record.commitment = input.commitment.clone();
+        }
+        store_record(&env, &tenant_id, &project_id, &measure_id, &record);
+        finish_request(&env, &tenant_id, &project_id, &measure_id, &input, version);
+        emit(&env, MEASURE_TOPIC, &tenant_id, &project_id, &measure_id, record.state, version);
+        Ok(version)
+    }
+
+    pub fn get_measure(
+        env: Env,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        measure_id: BytesN<32>,
+    ) -> Result<CareerRecord, ContractError> {
+        load_record(&env, KIND_MEASURE, &tenant_id, &project_id, &measure_id)
+    }
 }
 
 // --- shared helpers ---
@@ -675,7 +776,7 @@ fn emit(
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::{testutils::Address as _, Env};
+    use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Env};
 
     fn setup() -> (Env, CareerSafetyContractClient<'static>, Address) {
         let env = Env::default();
@@ -871,5 +972,76 @@ mod test {
         stale.expected_version = 99;
         let res2 = client.try_triage_case(&reviewer, &tenant, &project, &case, &stale);
         assert_eq!(res2, Err(Ok(ContractError::StaleVersion)));
+    }
+
+    #[test]
+    fn test_apply_and_lift_measure() {
+        let (env, client, admin) = setup();
+        let tenant = id(&env, 1);
+        let project = id(&env, 2);
+        let measure = id(&env, 60);
+        let operator = Address::generate(&env);
+        client.grant_role(&admin, &tenant, &operator, &ROLE_OPERATOR);
+
+        let mut inp = input(&env, 6, 60); // payouts scope
+        inp.duration_seconds = 86_400;
+        let v1 = client.apply_measure(&operator, &tenant, &project, &measure, &inp);
+        assert_eq!(v1, 1);
+        let rec = client.get_measure(&tenant, &project, &measure);
+        assert_eq!(rec.state, MEASURE_ACTIVE);
+        assert_eq!(rec.reason_code, 6);
+        assert!(rec.expires_at > 0);
+
+        let mut lift = input(&env, 0, 61);
+        lift.expected_version = 1;
+        let v2 = client.lift_measure(&operator, &tenant, &project, &measure, &lift);
+        assert_eq!(v2, 2);
+        let rec2 = client.get_measure(&tenant, &project, &measure);
+        assert_eq!(rec2.state, MEASURE_LIFTED);
+    }
+
+    #[test]
+    fn test_measure_requires_expiry_and_valid_scope() {
+        let (env, client, admin) = setup();
+        let tenant = id(&env, 1);
+        let project = id(&env, 2);
+        let measure = id(&env, 61);
+        let operator = Address::generate(&env);
+        client.grant_role(&admin, &tenant, &operator, &ROLE_OPERATOR);
+
+        let mut no_expiry = input(&env, 2, 62);
+        no_expiry.duration_seconds = 0;
+        let res = client.try_apply_measure(&operator, &tenant, &project, &measure, &no_expiry);
+        assert_eq!(res, Err(Ok(ContractError::InvalidInput)));
+
+        let mut bad_scope = input(&env, 9, 63);
+        bad_scope.duration_seconds = 100;
+        let res2 = client.try_apply_measure(&operator, &tenant, &project, &measure, &bad_scope);
+        assert_eq!(res2, Err(Ok(ContractError::InvalidInput)));
+    }
+
+    #[test]
+    fn test_measure_expired_on_lift() {
+        let (env, client, admin) = setup();
+        let tenant = id(&env, 1);
+        let project = id(&env, 2);
+        let measure = id(&env, 62);
+        let operator = Address::generate(&env);
+        client.grant_role(&admin, &tenant, &operator, &ROLE_OPERATOR);
+
+        let mut inp = input(&env, 7, 64); // account_access
+        inp.duration_seconds = 10;
+        client.apply_measure(&operator, &tenant, &project, &measure, &inp);
+
+        env.ledger().with_mut(|li| {
+            li.timestamp += 100;
+        });
+
+        let mut lift = input(&env, 0, 65);
+        lift.expected_version = 1;
+        let v2 = client.lift_measure(&operator, &tenant, &project, &measure, &lift);
+        assert_eq!(v2, 2);
+        let rec = client.get_measure(&tenant, &project, &measure);
+        assert_eq!(rec.state, MEASURE_EXPIRED);
     }
 }
