@@ -568,6 +568,223 @@ impl CareerSafetyContract {
     ) -> Result<CareerRecord, ContractError> {
         load_record(&env, KIND_MEASURE, &tenant_id, &project_id, &measure_id)
     }
+
+    // CAREER-105 — resolve career marketplace disputes.
+    //
+    // `reference` commits to the disputed subject (offer/credential/payment).
+    // `commitment` commits to the claim or outcome/remedy bundle.
+    // `aux` commits to evidence/response pointers.
+    // `reason_code` = domain: 1 offer, 2 credential, 3 payment, 4 conduct.
+    // `threshold_bps` = outcome/remedy code on resolution (0 on open).
+    // `duration_seconds` = response/appeal deadline.
+    pub fn open_dispute(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        dispute_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_REPORTER)?;
+        require_nonzero(&env, &tenant_id)?;
+        require_nonzero(&env, &project_id)?;
+        require_nonzero(&env, &dispute_id)?;
+        require_nonzero(&env, &input.reference)?;
+        require_nonzero(&env, &input.commitment)?;
+        if !(1..=4).contains(&input.reason_code) {
+            return Err(ContractError::InvalidInput);
+        }
+        let key = record_key(KIND_DISPUTE, &tenant_id, &project_id, &dispute_id);
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &dispute_id, &input)? {
+            if env.storage().persistent().has(&key) {
+                return Ok(version);
+            }
+        }
+        if env.storage().persistent().has(&key) {
+            return Err(ContractError::AlreadyExists);
+        }
+        let now = env.ledger().timestamp();
+        let expires_at = expiry_from(&env, input.duration_seconds)?;
+        let record = CareerRecord {
+            kind: KIND_DISPUTE,
+            state: DISPUTE_OPEN,
+            subject: caller.clone(),
+            reference: input.reference.clone(),
+            commitment: input.commitment.clone(),
+            aux: input.aux.clone(),
+            score_bps: 0,
+            threshold_bps: 0,
+            reason_code: input.reason_code,
+            created_at: now,
+            expires_at,
+            version: 1,
+            access_count: 0,
+        };
+        env.storage().persistent().set(&key, &record);
+        extend(&env, &key);
+        finish_request(&env, &tenant_id, &project_id, &dispute_id, &input, 1);
+        emit(&env, DISPUTE_TOPIC, &tenant_id, &project_id, &dispute_id, DISPUTE_OPEN, 1);
+        Ok(1)
+    }
+
+    pub fn respond_dispute(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        dispute_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_RESPONDER)?;
+        let mut record = load_record(&env, KIND_DISPUTE, &tenant_id, &project_id, &dispute_id)?;
+        if record.state != DISPUTE_OPEN {
+            return Err(ContractError::InvalidState);
+        }
+        let now = env.ledger().timestamp();
+        if is_expired(&record, now) {
+            return Err(ContractError::Expired);
+        }
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &dispute_id, &input)? {
+            if record.version == version && record.state == DISPUTE_RESPONDED {
+                return Ok(version);
+            }
+        }
+        let version = next_version(record.version, input.expected_version)?;
+        record.state = DISPUTE_RESPONDED;
+        if input.commitment != BytesN::from_array(&env, &[0u8; 32]) {
+            record.commitment = input.commitment.clone();
+        }
+        if input.aux != BytesN::from_array(&env, &[0u8; 32]) {
+            record.aux = input.aux.clone();
+        }
+        if input.duration_seconds > 0 {
+            record.expires_at = expiry_from(&env, input.duration_seconds)?;
+        }
+        record.version = version;
+        store_record(&env, &tenant_id, &project_id, &dispute_id, &record);
+        finish_request(&env, &tenant_id, &project_id, &dispute_id, &input, version);
+        emit(&env, DISPUTE_TOPIC, &tenant_id, &project_id, &dispute_id, DISPUTE_RESPONDED, version);
+        Ok(version)
+    }
+
+    pub fn resolve_dispute(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        dispute_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_REVIEWER)?;
+        let mut record = load_record(&env, KIND_DISPUTE, &tenant_id, &project_id, &dispute_id)?;
+        if record.state == DISPUTE_RESOLVED || record.state == DISPUTE_APPEALED || record.state == DISPUTE_FINAL {
+            return Err(ContractError::InvalidState);
+        }
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &dispute_id, &input)? {
+            if record.version == version && record.state == DISPUTE_RESOLVED {
+                return Ok(version);
+            }
+        }
+        let version = next_version(record.version, input.expected_version)?;
+        record.state = DISPUTE_RESOLVED;
+        record.threshold_bps = input.threshold_bps; // outcome/remedy code
+        if input.commitment != BytesN::from_array(&env, &[0u8; 32]) {
+            record.commitment = input.commitment.clone();
+        }
+        if input.duration_seconds > 0 {
+            record.expires_at = expiry_from(&env, input.duration_seconds)?;
+        } else {
+            record.expires_at = 0;
+        }
+        record.version = version;
+        store_record(&env, &tenant_id, &project_id, &dispute_id, &record);
+        finish_request(&env, &tenant_id, &project_id, &dispute_id, &input, version);
+        emit(&env, DISPUTE_TOPIC, &tenant_id, &project_id, &dispute_id, DISPUTE_RESOLVED, version);
+        Ok(version)
+    }
+
+    pub fn appeal_dispute(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        dispute_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_REPORTER)?;
+        let mut record = load_record(&env, KIND_DISPUTE, &tenant_id, &project_id, &dispute_id)?;
+        if record.state != DISPUTE_RESOLVED {
+            return Err(ContractError::InvalidState);
+        }
+        let now = env.ledger().timestamp();
+        if is_expired(&record, now) {
+            return Err(ContractError::Expired);
+        }
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &dispute_id, &input)? {
+            if record.version == version && record.state == DISPUTE_APPEALED {
+                return Ok(version);
+            }
+        }
+        let version = next_version(record.version, input.expected_version)?;
+        record.state = DISPUTE_APPEALED;
+        if input.commitment != BytesN::from_array(&env, &[0u8; 32]) {
+            record.commitment = input.commitment.clone();
+        }
+        if input.aux != BytesN::from_array(&env, &[0u8; 32]) {
+            record.aux = input.aux.clone();
+        }
+        if input.duration_seconds > 0 {
+            record.expires_at = expiry_from(&env, input.duration_seconds)?;
+        }
+        record.version = version;
+        store_record(&env, &tenant_id, &project_id, &dispute_id, &record);
+        finish_request(&env, &tenant_id, &project_id, &dispute_id, &input, version);
+        emit(&env, DISPUTE_TOPIC, &tenant_id, &project_id, &dispute_id, DISPUTE_APPEALED, version);
+        Ok(version)
+    }
+
+    pub fn finalize_dispute(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        dispute_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_OPERATOR)?;
+        let mut record = load_record(&env, KIND_DISPUTE, &tenant_id, &project_id, &dispute_id)?;
+        if record.state != DISPUTE_APPEALED && record.state != DISPUTE_RESOLVED {
+            return Err(ContractError::InvalidState);
+        }
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &dispute_id, &input)? {
+            if record.version == version && record.state == DISPUTE_FINAL {
+                return Ok(version);
+            }
+        }
+        let version = next_version(record.version, input.expected_version)?;
+        record.state = DISPUTE_FINAL;
+        if input.threshold_bps > 0 {
+            record.threshold_bps = input.threshold_bps;
+        }
+        if input.commitment != BytesN::from_array(&env, &[0u8; 32]) {
+            record.commitment = input.commitment.clone();
+        }
+        record.expires_at = 0;
+        record.version = version;
+        store_record(&env, &tenant_id, &project_id, &dispute_id, &record);
+        finish_request(&env, &tenant_id, &project_id, &dispute_id, &input, version);
+        emit(&env, DISPUTE_TOPIC, &tenant_id, &project_id, &dispute_id, DISPUTE_FINAL, version);
+        Ok(version)
+    }
+
+    pub fn get_dispute(
+        env: Env,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        dispute_id: BytesN<32>,
+    ) -> Result<CareerRecord, ContractError> {
+        load_record(&env, KIND_DISPUTE, &tenant_id, &project_id, &dispute_id)
+    }
 }
 
 // --- shared helpers ---
@@ -1043,5 +1260,55 @@ mod test {
         assert_eq!(v2, 2);
         let rec = client.get_measure(&tenant, &project, &measure);
         assert_eq!(rec.state, MEASURE_EXPIRED);
+    }
+
+    #[test]
+    fn test_dispute_open_respond_and_idempotent() {
+        let (env, client, admin) = setup();
+        let tenant = id(&env, 1);
+        let project = id(&env, 2);
+        let dispute = id(&env, 90);
+        let reporter = Address::generate(&env);
+        let responder = Address::generate(&env);
+        client.grant_role(&admin, &tenant, &reporter, &ROLE_REPORTER);
+        client.grant_role(&admin, &tenant, &responder, &ROLE_RESPONDER);
+
+        let mut open = input(&env, 3, 90); // payment dispute
+        open.duration_seconds = 1000;
+        let v1 = client.open_dispute(&reporter, &tenant, &project, &dispute, &open);
+        assert_eq!(v1, 1);
+        let v1b = client.open_dispute(&reporter, &tenant, &project, &dispute, &open);
+        assert_eq!(v1b, 1); // idempotent
+
+        let mut resp = input(&env, 0, 91);
+        resp.expected_version = 1;
+        resp.commitment = id(&env, 55);
+        let v2 = client.respond_dispute(&responder, &tenant, &project, &dispute, &resp);
+        assert_eq!(v2, 2);
+        let rec2 = client.get_dispute(&tenant, &project, &dispute);
+        assert_eq!(rec2.state, DISPUTE_RESPONDED);
+        assert_eq!(rec2.commitment, id(&env, 55));
+        assert_eq!(rec2.reason_code, 3);
+    }
+
+    #[test]
+    fn test_dispute_rejects_invalid_domain_and_unauthorized() {
+        let (env, client, admin) = setup();
+        let tenant = id(&env, 1);
+        let project = id(&env, 2);
+        let dispute = id(&env, 91);
+        let reporter = Address::generate(&env);
+        client.grant_role(&admin, &tenant, &reporter, &ROLE_REPORTER);
+
+        let mut bad = input(&env, 9, 100); // invalid domain
+        bad.duration_seconds = 100;
+        let res = client.try_open_dispute(&reporter, &tenant, &project, &dispute, &bad);
+        assert_eq!(res, Err(Ok(ContractError::InvalidInput)));
+
+        let stranger = Address::generate(&env);
+        let mut ok = input(&env, 1, 101); // offer dispute
+        ok.duration_seconds = 100;
+        let res2 = client.try_open_dispute(&stranger, &tenant, &project, &dispute, &ok);
+        assert_eq!(res2, Err(Ok(ContractError::Unauthorized)));
     }
 }
