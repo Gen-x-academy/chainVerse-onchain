@@ -1,5 +1,6 @@
 #![no_std]
 
+pub mod ttl_policy;
 pub mod vesting;
 
 pub use shared::error::ContractError;
