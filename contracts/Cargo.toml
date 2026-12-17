@@ -3,6 +3,7 @@ resolver = "2"
 
 members = [
     "certificates",
+    "capstone-settlement-controls",
     "chainverse-core",
     "capstone-identifiers",
     "capstone-budget-plans",
