@@ -296,6 +296,177 @@ impl CareerSafetyContract {
         load_record(&env, KIND_REPORT, &tenant_id, &project_id, &report_id)
     }
 
+    // CAREER-103 — triage career safeguarding cases.
+    //
+    // `reference` commits to the off-chain case package (jurisdiction policy,
+    // routing notes). `commitment` commits to the linked report/subject.
+    // `aux` may bind responder queue/assignment commitment.
+    // `reason_code` = severity (1-5). `score_bps` = routing flags bitmask:
+    // bit0 age-policy, bit1 financial impact, bit2 jurisdiction constraint,
+    // bit3 conflict-of-interest. `threshold_bps` = responder availability/SLA
+    // bucket (0-10000). `duration_seconds` = triage/escalation timer.
+    pub fn open_case(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        case_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_RESPONDER)?;
+        require_nonzero(&env, &tenant_id)?;
+        require_nonzero(&env, &project_id)?;
+        require_nonzero(&env, &case_id)?;
+        require_nonzero(&env, &input.commitment)?;
+        require_nonzero(&env, &input.reference)?;
+        if !(1..=5).contains(&input.reason_code) {
+            return Err(ContractError::InvalidInput);
+        }
+        if input.score_bps > 10_000 || input.threshold_bps > 10_000 {
+            return Err(ContractError::InvalidInput);
+        }
+        let key = record_key(KIND_CASE, &tenant_id, &project_id, &case_id);
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &case_id, &input)? {
+            if env.storage().persistent().has(&key) {
+                return Ok(version);
+            }
+        }
+        if env.storage().persistent().has(&key) {
+            return Err(ContractError::AlreadyExists);
+        }
+        let now = env.ledger().timestamp();
+        let expires_at = expiry_from(&env, input.duration_seconds)?;
+        let priority = compute_priority(input.reason_code, 0, input.score_bps);
+        let record = CareerRecord {
+            kind: KIND_CASE,
+            state: CASE_NEW,
+            subject: caller.clone(),
+            reference: input.reference.clone(),
+            commitment: input.commitment.clone(),
+            aux: input.aux.clone(),
+            score_bps: priority,
+            threshold_bps: input.threshold_bps,
+            reason_code: input.reason_code,
+            created_at: now,
+            expires_at,
+            version: 1,
+            access_count: 0,
+        };
+        env.storage().persistent().set(&key, &record);
+        extend(&env, &key);
+        finish_request(&env, &tenant_id, &project_id, &case_id, &input, 1);
+        emit(&env, CASE_TOPIC, &tenant_id, &project_id, &case_id, CASE_NEW, 1);
+        Ok(1)
+    }
+
+    pub fn triage_case(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        case_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_REVIEWER)?;
+        let mut record = load_record(&env, KIND_CASE, &tenant_id, &project_id, &case_id)?;
+        if record.state != CASE_NEW {
+            return Err(ContractError::InvalidState);
+        }
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &case_id, &input)? {
+            if record.version == version && record.state == CASE_TRIAGED {
+                return Ok(version);
+            }
+        }
+        let version = next_version(record.version, input.expected_version)?;
+        let now = env.ledger().timestamp();
+        let age_seconds = now.saturating_sub(record.created_at) as u32;
+        record.state = CASE_TRIAGED;
+        record.score_bps = compute_priority(record.reason_code, age_seconds, input.score_bps);
+        record.threshold_bps = input.threshold_bps;
+        if input.duration_seconds > 0 {
+            record.expires_at = expiry_from(&env, input.duration_seconds)?;
+        }
+        if input.commitment != BytesN::from_array(&env, &[0u8; 32]) {
+            record.commitment = input.commitment.clone();
+        }
+        if input.aux != BytesN::from_array(&env, &[0u8; 32]) {
+            record.aux = input.aux.clone();
+        }
+        record.version = version;
+        store_record(&env, &tenant_id, &project_id, &case_id, &record);
+        finish_request(&env, &tenant_id, &project_id, &case_id, &input, version);
+        emit(&env, CASE_TOPIC, &tenant_id, &project_id, &case_id, CASE_TRIAGED, version);
+        Ok(version)
+    }
+
+    pub fn escalate_case(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        case_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_RESPONDER)?;
+        let mut record = load_record(&env, KIND_CASE, &tenant_id, &project_id, &case_id)?;
+        if record.state != CASE_TRIAGED {
+            return Err(ContractError::InvalidState);
+        }
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &case_id, &input)? {
+            if record.version == version && record.state == CASE_ESCALATED {
+                return Ok(version);
+            }
+        }
+        let version = next_version(record.version, input.expected_version)?;
+        record.state = CASE_ESCALATED;
+        if input.duration_seconds > 0 {
+            record.expires_at = expiry_from(&env, input.duration_seconds)?;
+        }
+        if input.commitment != BytesN::from_array(&env, &[0u8; 32]) {
+            record.commitment = input.commitment.clone();
+        }
+        record.version = version;
+        store_record(&env, &tenant_id, &project_id, &case_id, &record);
+        finish_request(&env, &tenant_id, &project_id, &case_id, &input, version);
+        emit(&env, CASE_TOPIC, &tenant_id, &project_id, &case_id, CASE_ESCALATED, version);
+        Ok(version)
+    }
+
+    pub fn close_case(
+        env: Env,
+        caller: Address,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        case_id: BytesN<32>,
+        input: CareerInput,
+    ) -> Result<u32, ContractError> {
+        require_role(&env, &tenant_id, &caller, ROLE_RESPONDER)?;
+        let mut record = load_record(&env, KIND_CASE, &tenant_id, &project_id, &case_id)?;
+        if record.state != CASE_TRIAGED && record.state != CASE_ESCALATED {
+            return Err(ContractError::InvalidState);
+        }
+        if let Some(version) = begin_request(&env, &tenant_id, &project_id, &case_id, &input)? {
+            if record.version == version && record.state == CASE_CLOSED {
+                return Ok(version);
+            }
+        }
+        let version = next_version(record.version, input.expected_version)?;
+        record.state = CASE_CLOSED;
+        record.version = version;
+        store_record(&env, &tenant_id, &project_id, &case_id, &record);
+        finish_request(&env, &tenant_id, &project_id, &case_id, &input, version);
+        emit(&env, CASE_TOPIC, &tenant_id, &project_id, &case_id, CASE_CLOSED, version);
+        Ok(version)
+    }
+
+    pub fn get_case(
+        env: Env,
+        tenant_id: BytesN<32>,
+        project_id: BytesN<32>,
+        case_id: BytesN<32>,
+    ) -> Result<CareerRecord, ContractError> {
+        load_record(&env, KIND_CASE, &tenant_id, &project_id, &case_id)
+    }
 }
 
 // --- shared helpers ---
@@ -631,5 +802,74 @@ mod test {
         // reporter has role in tenant A but not tenant B
         let res = client.try_file_abuse_report(&reporter, &tenant_b, &project, &report, &input(&env, 3, 20));
         assert_eq!(res, Err(Ok(ContractError::Unauthorized)));
+    }
+
+    #[test]
+    fn test_case_triage_lifecycle_and_priority() {
+        let (env, client, admin) = setup();
+        let tenant = id(&env, 1);
+        let project = id(&env, 2);
+        let case = id(&env, 30);
+        let responder = Address::generate(&env);
+        let reviewer = Address::generate(&env);
+        client.grant_role(&admin, &tenant, &responder, &ROLE_RESPONDER);
+        client.grant_role(&admin, &tenant, &reviewer, &ROLE_REVIEWER);
+
+        let mut open = input(&env, 4, 40); // severity 4
+        open.score_bps = 0b0011; // age-policy + financial impact flags
+        open.threshold_bps = 100; // sla bucket
+        open.duration_seconds = 3600;
+        let v1 = client.open_case(&responder, &tenant, &project, &case, &open);
+        assert_eq!(v1, 1);
+        let rec = client.get_case(&tenant, &project, &case);
+        assert_eq!(rec.state, CASE_NEW);
+        assert_eq!(rec.reason_code, 4);
+        assert!(rec.score_bps > 0); // priority computed
+        assert!(rec.expires_at > 0);
+
+        let mut triage = input(&env, 0, 41);
+        triage.expected_version = 1;
+        triage.score_bps = 0b0101; // age-policy + jurisdiction
+        triage.threshold_bps = 200;
+        triage.duration_seconds = 7200;
+        let v2 = client.triage_case(&reviewer, &tenant, &project, &case, &triage);
+        assert_eq!(v2, 2);
+        let rec2 = client.get_case(&tenant, &project, &case);
+        assert_eq!(rec2.state, CASE_TRIAGED);
+        assert_eq!(rec2.threshold_bps, 200);
+
+        let mut esc = input(&env, 0, 42);
+        esc.expected_version = 2;
+        esc.duration_seconds = 1800;
+        let v3 = client.escalate_case(&responder, &tenant, &project, &case, &esc);
+        assert_eq!(v3, 3);
+        let rec3 = client.get_case(&tenant, &project, &case);
+        assert_eq!(rec3.state, CASE_ESCALATED);
+    }
+
+    #[test]
+    fn test_case_rejects_invalid_severity_and_stale_version() {
+        let (env, client, admin) = setup();
+        let tenant = id(&env, 1);
+        let project = id(&env, 2);
+        let case = id(&env, 31);
+        let responder = Address::generate(&env);
+        let reviewer = Address::generate(&env);
+        client.grant_role(&admin, &tenant, &responder, &ROLE_RESPONDER);
+        client.grant_role(&admin, &tenant, &reviewer, &ROLE_REVIEWER);
+
+        let mut bad = input(&env, 9, 50); // invalid severity
+        bad.duration_seconds = 100;
+        let res = client.try_open_case(&responder, &tenant, &project, &case, &bad);
+        assert_eq!(res, Err(Ok(ContractError::InvalidInput)));
+
+        let mut ok = input(&env, 2, 51);
+        ok.duration_seconds = 100;
+        client.open_case(&responder, &tenant, &project, &case, &ok);
+
+        let mut stale = input(&env, 0, 52);
+        stale.expected_version = 99;
+        let res2 = client.try_triage_case(&reviewer, &tenant, &project, &case, &stale);
+        assert_eq!(res2, Err(Ok(ContractError::StaleVersion)));
     }
 }
