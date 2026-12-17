@@ -1,5 +1,6 @@
 #![no_std]
 
+pub mod event_sequence;
 pub mod vesting;
 
 pub use shared::error::ContractError;
