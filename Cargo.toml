@@ -14,10 +14,15 @@ members = [
     "contracts/capstone-budget-plans",
     "contracts/capstone-budget-reservations",
     "contracts/capstone-escrow-intents",
+    "contracts/career-offer-terms-approval",
+    "contracts/career-offer-acceptance-intent",
+    "contracts/career-offer-decline-counter",
+    "contracts/career-offer-conditions",
     "contracts/capstone-escrow-confirmations",
     "contracts/chainverse-types",
     "contracts/course_registry",
     "contracts/shared",
+    "contracts/career-safety",
     "contracts/common",
     "contracts/staking",
     "contracts/token",
@@ -47,10 +52,7 @@ members = [
     "contracts/capstone-project-timeline",
     "contracts/capstone-deadline-extensions",
     "contracts/capstone-project-workspace",
-    "contracts/career-stipend-schedules",
-    "contracts/career-stipend-funding-intents",
-    "contracts/career-stipend-funding-confirmations",
-    "contracts/career-stipend-releases",
+    "contracts/capstone-interface-negotiation",
 ]
 
 [workspace.dependencies]
