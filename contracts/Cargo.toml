@@ -5,6 +5,7 @@ members = [
     "certificates",
     "capstone-settlement-controls",
     "chainverse-core",
+    "capstone-finance-integrity",
     "capstone-identifiers",
     "capstone-budget-plans",
     "capstone-budget-reservations",
