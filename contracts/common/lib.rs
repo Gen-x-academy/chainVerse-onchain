@@ -1,6 +1,6 @@
-#![no_std]
+﻿#![no_std]
 
-pub mod ttl_policy;
+pub mod error_taxonomy;
 pub mod vesting;
 
 pub use shared::error::ContractError;
