@@ -52,7 +52,11 @@ members = [
     "contracts/capstone-project-timeline",
     "contracts/capstone-deadline-extensions",
     "contracts/capstone-project-workspace",
-    "contracts/career-offers",
+    "contracts/capstone-interface-negotiation",
+    "contracts/career-financial-reconciliation",
+    "contracts/career-payment-solvency",
+    "contracts/career-payment-rounding",
+    "contracts/career-safety-center",
 ]
 
 [workspace.dependencies]
