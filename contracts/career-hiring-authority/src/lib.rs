@@ -335,3 +335,45 @@ impl CareerHiringAuthority {
         1
     }
 }
+
+// CAREER-134: minimal employer referral program (stub).
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReferralProgram {
+    pub employer: soroban_sdk::Address,
+    pub program_id: soroban_sdk::BytesN<32>,
+    pub reward_amount: i128,
+    pub active: bool,
+}
+
+// CAREER-135: minimal verified referral reward settlement record (stub).
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReferralSettlement {
+    pub program_id: soroban_sdk::BytesN<32>,
+    pub referrer: soroban_sdk::Address,
+    pub amount: i128,
+    pub settled: bool,
+}
+
+#[soroban_sdk::contractimpl]
+impl CareerHiringAuthority {
+    /// CAREER-134: create/update an employer referral program.
+    pub fn set_referral_program(env: soroban_sdk::Env, employer: soroban_sdk::Address, program_id: soroban_sdk::BytesN<32>, reward_amount: i128, active: bool) -> Result<(), ContractError> {
+        employer.require_auth();
+        if reward_amount < 0 { return Err(ContractError::Unauthorized); }
+        let program = ReferralProgram { employer: employer.clone(), program_id: program_id.clone(), reward_amount, active };
+        env.storage().persistent().set(&(soroban_sdk::symbol_short!("refprog"), program_id), &program);
+        Ok(())
+    }
+
+    /// CAREER-135: settle a verified referral reward (record-only stub).
+    pub fn settle_referral_reward(env: soroban_sdk::Env, admin: soroban_sdk::Address, program_id: soroban_sdk::BytesN<32>, referrer: soroban_sdk::Address, amount: i128) -> Result<(), ContractError> {
+        admin.require_auth();
+        let stored: soroban_sdk::Address = env.storage().instance().get(&DataKey::Admin).ok_or(ContractError::Unauthorized)?;
+        if stored != admin { return Err(ContractError::Unauthorized); }
+        let rec = ReferralSettlement { program_id: program_id.clone(), referrer: referrer.clone(), amount, settled: true };
+        env.storage().persistent().set(&(soroban_sdk::symbol_short!("refset"), program_id, referrer), &rec);
+        Ok(())
+    }
+}
