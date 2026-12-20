@@ -88,10 +88,10 @@ pub enum Error {
 }
 
 #[contract]
-pub struct x;
+pub struct CareerEngagementScheduling;
 
 #[contractimpl]
-impl x {
+impl CareerEngagementScheduling {
     pub fn initialize(env: Env, admin: Address) -> Result<(), Error> {
         admin.require_auth();
         if env.storage().instance().has(&DataKey::Admin) {
