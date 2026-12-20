@@ -303,3 +303,46 @@ impl CareerFraud {
         Ok(())
     }
 }
+
+// CAREER-106: minimal bidirectional career blocking (stub).
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CareerBlock {
+    pub blocker: soroban_sdk::Address,
+    pub blocked: soroban_sdk::Address,
+    pub active: bool,
+    pub updated_at: u64,
+}
+
+// CAREER-108: minimal evidence retention policy (stub).
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EvidenceRetention {
+    pub category: soroban_sdk::Symbol,
+    pub retain_ledgers: u32,
+    pub updated_at: u64,
+}
+
+#[soroban_sdk::contractimpl]
+impl CareerFraud {
+    /// CAREER-106: set a bidirectional block flag between two parties.
+    pub fn set_career_block(env: soroban_sdk::Env, caller: soroban_sdk::Address, other: soroban_sdk::Address, active: bool) -> Result<(), ContractError> {
+        caller.require_auth();
+        require_admin(&env, &caller)?;
+        let now = env.ledger().timestamp();
+        let a = CareerBlock { blocker: caller.clone(), blocked: other.clone(), active, updated_at: now };
+        let b = CareerBlock { blocker: other.clone(), blocked: caller.clone(), active, updated_at: now };
+        env.storage().persistent().set(&(soroban_sdk::symbol_short!("blk"), caller.clone(), other.clone()), &a);
+        env.storage().persistent().set(&(soroban_sdk::symbol_short!("blk"), other, caller), &b);
+        Ok(())
+    }
+
+    /// CAREER-108: define an evidence retention window by category.
+    pub fn set_evidence_retention(env: soroban_sdk::Env, caller: soroban_sdk::Address, category: soroban_sdk::Symbol, retain_ledgers: u32) -> Result<(), ContractError> {
+        caller.require_auth();
+        require_admin(&env, &caller)?;
+        let policy = EvidenceRetention { category: category.clone(), retain_ledgers, updated_at: env.ledger().timestamp() };
+        env.storage().persistent().set(&(soroban_sdk::symbol_short!("ret"), category), &policy);
+        Ok(())
+    }
+}
