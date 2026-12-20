@@ -370,6 +370,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-data-erasure"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "career-data-export"
 version = "0.1.0"
 dependencies = [
@@ -400,6 +407,20 @@ dependencies = [
 
 [[package]]
 name = "career-engagement-scheduling"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-erasure"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-erasure-workflow"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",
