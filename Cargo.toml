@@ -57,6 +57,10 @@ members = [
     "contracts/career-payment-solvency",
     "contracts/career-payment-rounding",
     "contracts/career-safety-center",
+    "contracts/career-contract-registry",
+    "contracts/career-candidate-dashboard",
+    "contracts/career-data-export",
+    "contracts/career-employer-dashboard",
 ]
 
 [workspace.dependencies]
