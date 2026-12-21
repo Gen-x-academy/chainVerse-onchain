@@ -402,3 +402,47 @@ impl CareerCoordinator {
         1
     }
 }
+
+// CAREER-111: minimal career consent ledger entry (stub).
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConsentEntry {
+    pub subject: soroban_sdk::Address,
+    pub purpose: soroban_sdk::Symbol,
+    pub granted: bool,
+    pub updated_at: u64,
+}
+
+// CAREER-110: minimal remedy/appeals flow record (stub).
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AppealRecord {
+    pub appeal_id: soroban_sdk::BytesN<32>,
+    pub claimant: soroban_sdk::Address,
+    pub status: soroban_sdk::Symbol,
+    pub updated_at: u64,
+}
+
+#[soroban_sdk::contractimpl]
+impl CareerCoordinator {
+    /// CAREER-111: record a consent decision.
+    pub fn record_consent(env: soroban_sdk::Env, caller: soroban_sdk::Address, subject: soroban_sdk::Address, purpose: soroban_sdk::Symbol, granted: bool) -> Result<(), ContractError> {
+        caller.require_auth();
+        let admin: soroban_sdk::Address = env.storage().instance().get(&DataKey::Admin).ok_or(ContractError::Unauthorized)?;
+        if caller != admin && caller != subject { return Err(ContractError::Unauthorized); }
+        let entry = ConsentEntry { subject: subject.clone(), purpose: purpose.clone(), granted, updated_at: env.ledger().timestamp() };
+        env.storage().persistent().set(&(soroban_sdk::symbol_short!("consent"), subject, purpose), &entry);
+        Ok(())
+    }
+
+    /// CAREER-110: open a remedy/appeal record.
+    pub fn open_appeal(env: soroban_sdk::Env, claimant: soroban_sdk::Address, appeal_id: soroban_sdk::BytesN<32>) -> Result<(), ContractError> {
+        claimant.require_auth();
+        if env.storage().persistent().has(&(soroban_sdk::symbol_short!("appeal"), appeal_id.clone())) {
+            return Err(ContractError::InvalidState);
+        }
+        let rec = AppealRecord { appeal_id: appeal_id.clone(), claimant, status: soroban_sdk::symbol_short!("open"), updated_at: env.ledger().timestamp() };
+        env.storage().persistent().set(&(soroban_sdk::symbol_short!("appeal"), appeal_id), &rec);
+        Ok(())
+    }
+}
