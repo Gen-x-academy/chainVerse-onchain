@@ -354,3 +354,44 @@ fn record(
     );
     Ok(())
 }
+
+// CAREER-130: minimal issuer trust registry (stub).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IssuerTrust {
+    pub issuer: Address,
+    pub trusted: bool,
+    pub updated_at: u64,
+}
+
+// CAREER-127: privacy-safe application receipt (hash-only, no PII).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ApplicationReceipt {
+    pub application_id: BytesN<32>,
+    pub receipt_hash: BytesN<32>,
+    pub issued_at: u64,
+}
+
+#[contractimpl]
+impl x {
+    /// CAREER-130: register or update an issuer trust flag.
+    pub fn set_issuer_trust(env: Env, admin: Address, issuer: Address, trusted: bool) -> Result<(), Error> {
+        admin.require_auth();
+        let stored: Address = env.storage().instance().get(&DataKey::Admin).ok_or(Error::NotInitialized)?;
+        if stored != admin { return Err(Error::Unauthorized); }
+        let record = IssuerTrust { issuer: issuer.clone(), trusted, updated_at: env.ledger().timestamp() };
+        env.storage().persistent().set(&issuer, &record);
+        Ok(())
+    }
+
+    /// CAREER-127: issue a privacy-safe application receipt (hash only).
+    pub fn issue_application_receipt(env: Env, admin: Address, application_id: BytesN<32>, receipt_hash: BytesN<32>) -> Result<ApplicationReceipt, Error> {
+        admin.require_auth();
+        let stored: Address = env.storage().instance().get(&DataKey::Admin).ok_or(Error::NotInitialized)?;
+        if stored != admin { return Err(Error::Unauthorized); }
+        let receipt = ApplicationReceipt { application_id: application_id.clone(), receipt_hash, issued_at: env.ledger().timestamp() };
+        env.storage().persistent().set(&application_id, &receipt);
+        Ok(receipt)
+    }
+}
