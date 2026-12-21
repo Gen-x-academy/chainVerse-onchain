@@ -353,3 +353,43 @@ fn overlaps(env: &Env, party: &Address, window: &Window) -> bool {
                 .any(|b| window.start < b.end && b.start < window.end)
         })
 }
+
+// CAREER-128: minimal offer signer policy (stub).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OfferSignerPolicy {
+    pub offer_id: BytesN<32>,
+    pub signer: Address,
+    pub required: bool,
+}
+
+// CAREER-129: minimal interview panel quorum attestation (stub).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PanelQuorumAttestation {
+    pub interview_id: BytesN<32>,
+    pub quorum_met: bool,
+    pub attested_by: Address,
+    pub attested_at: u64,
+}
+
+#[contractimpl]
+impl x {
+    /// CAREER-128: set an offer signer policy record.
+    pub fn set_offer_signer_policy(env: Env, admin: Address, offer_id: BytesN<32>, signer: Address, required: bool) -> Result<(), Error> {
+        admin.require_auth();
+        let stored: Address = env.storage().instance().get(&DataKey::Admin).ok_or(Error::NotInitialized)?;
+        if stored != admin { return Err(Error::Unauthorized); }
+        let policy = OfferSignerPolicy { offer_id: offer_id.clone(), signer, required };
+        env.storage().persistent().set(&(symbol_short!("signer"), offer_id), &policy);
+        Ok(())
+    }
+
+    /// CAREER-129: record an interview panel quorum attestation.
+    pub fn attest_panel_quorum(env: Env, attester: Address, interview_id: BytesN<32>, quorum_met: bool) -> Result<(), Error> {
+        attester.require_auth();
+        let rec = PanelQuorumAttestation { interview_id: interview_id.clone(), quorum_met, attested_by: attester, attested_at: env.ledger().timestamp() };
+        env.storage().persistent().set(&(symbol_short!("quorum"), interview_id), &rec);
+        Ok(())
+    }
+}
