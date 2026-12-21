@@ -82,6 +82,7 @@ members = [
     "contracts/career-engagement-scheduling",
     "contracts/career-e2e",
     "contracts/career-sli",
+    "contracts/career-secrets",
 ]
 
 [workspace.dependencies]
