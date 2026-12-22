@@ -374,7 +374,7 @@ pub struct PanelQuorumAttestation {
 }
 
 #[contractimpl]
-impl x {
+impl CareerEngagementScheduling {
     /// CAREER-128: set an offer signer policy record.
     pub fn set_offer_signer_policy(env: Env, admin: Address, offer_id: BytesN<32>, signer: Address, required: bool) -> Result<(), Error> {
         admin.require_auth();

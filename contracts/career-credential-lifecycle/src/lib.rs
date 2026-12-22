@@ -374,7 +374,7 @@ pub struct ApplicationReceipt {
 }
 
 #[contractimpl]
-impl x {
+impl CareerCredentialLifecycle {
     /// CAREER-130: register or update an issuer trust flag.
     pub fn set_issuer_trust(env: Env, admin: Address, issuer: Address, trusted: bool) -> Result<(), Error> {
         admin.require_auth();
