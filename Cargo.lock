@@ -363,6 +363,7 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-credential-lifecycle"
 name = "career-data-export"
 version = "0.1.0"
 dependencies = [
@@ -370,6 +371,7 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-data-erasure"
 name = "career-employer-dashboard"
 version = "0.1.0"
 dependencies = [
@@ -377,6 +379,7 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-data-export"
 name = "career-financial-reconciliation"
 version = "0.1.0"
 dependencies = [
@@ -384,6 +387,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-e2e"
+version = "0.1.0"
+dependencies = [
+ "career-candidate-dashboard",
+ "career-credential-lifecycle",
+ "career-engagement-scheduling",
+ "career-interview-rescheduling",
+ "career-offer-acceptance-intent",
+ "career-offer-drafts",
+ "career-stipend-releases",
+ "career-workflow-coordinator",
 name = "career-fraud"
 version = "0.1.0"
 dependencies = [
@@ -391,6 +405,7 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-employer-dashboard"
 name = "career-fraud-detection"
 version = "0.1.0"
 dependencies = [
@@ -398,6 +413,7 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-engagement-scheduling"
 name = "career-fraud-signals"
 version = "0.1.0"
 dependencies = [
@@ -405,6 +421,7 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-erasure"
 name = "career-hiring-authority"
 version = "0.1.0"
 dependencies = [
@@ -412,7 +429,84 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-erasure-workflow"
 name = "career-hiring-grants"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-financial-reconciliation"
+name = "career-offer-acceptance-intent"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-fraud"
+name = "career-offer-conditions"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-fraud-detection"
+name = "career-offer-decline-counter"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-fraud-signals"
+name = "career-offer-terms-approval"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-hiring-authority"
+name = "career-payment-rounding"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-payment-solvency"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-safety"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-safety-center"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-hiring-grants"
+name = "career-sli"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-workflow"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",
@@ -434,6 +528,14 @@ dependencies = [
 
 [[package]]
 name = "career-offer-decline-counter"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-offer-drafts"
+name = "career-workflow-coordinator"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",
@@ -475,7 +577,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "career-secrets"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "career-sli"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
+name = "career-stipend-releases"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",

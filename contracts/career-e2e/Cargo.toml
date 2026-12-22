@@ -1,0 +1,25 @@
+[package]
+name = "career-e2e"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic load and concurrency test harness for Career Launchpad and Talent Marketplace contracts."
+
+# Test-only crate. It ships no contract of its own.
+[lib]
+name = "career_e2e"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+career-candidate-dashboard = { path = "../career-candidate-dashboard" }
+career-credential-lifecycle = { path = "../career-credential-lifecycle" }
+career-engagement-scheduling = { path = "../career-engagement-scheduling" }
+career-interview-rescheduling = { path = "../career-interview-rescheduling" }
+career-offer-acceptance-intent = { path = "../career-offer-acceptance-intent" }
+career-offer-drafts = { path = "../career-offer-drafts" }
+career-stipend-releases = { path = "../career-stipend-releases" }
+career-workflow-coordinator = { path = "../career-workflow-coordinator" }
+soroban-sdk = { workspace = true, features = ["testutils"] }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
