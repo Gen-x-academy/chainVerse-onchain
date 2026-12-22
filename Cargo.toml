@@ -73,6 +73,7 @@ members = [
     "contracts/career-data-export",
     "contracts/career-employer-dashboard",
     "contracts/career-sli",
+    "contracts/career-reference-disputes",
 ]
 
 [workspace.dependencies]
