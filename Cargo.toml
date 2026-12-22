@@ -83,6 +83,8 @@ members = [
     "contracts/career-e2e",
     "contracts/career-sli",
     "contracts/career-secrets",
+    "contracts/career-sli",
+    "contracts/career-reference-disputes",
 ]
 
 [workspace.dependencies]
