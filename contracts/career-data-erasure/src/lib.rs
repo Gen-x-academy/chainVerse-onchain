@@ -4,6 +4,7 @@
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, symbol_short, xdr::ToXdr, Address, Bytes, BytesN, Env};
 
 #[cfg(test)]
+#[cfg(test)]
 mod tests;
 
 const TTL_MIN: u32 = 518_400;
