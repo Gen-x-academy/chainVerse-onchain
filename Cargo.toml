@@ -72,6 +72,7 @@ members = [
     "contracts/career-candidate-dashboard",
     "contracts/career-data-export",
     "contracts/career-employer-dashboard",
+    "contracts/career-sli",
     "contracts/career-reference-disputes",
 ]
 
